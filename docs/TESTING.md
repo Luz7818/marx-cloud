@@ -1,17 +1,17 @@
 # 思想云 · Marx Cloud 测试规范
 
-> 用途：给改完代码要验证的人。本仓没有测试框架（有意，见 `docs/ARCHITECTURE.md`），
+> 用途：给改完代码要验证的人。本仓没有测试框架（有意,见 `docs/ARCHITECTURE.md`）,
 > 但有零依赖的图像管线行为回归；门禁是语法检查 + 数据契约 + 图像回归 + 构建 + 浏览器实测。
 
 ## 测试分层
 
 | 层 | 管什么 | 怎么做 |
 |---|---|---|
-| 语法检查 | 全部源码可解析 | `node --check` 逐文件，无输出即过 |
-| 数据契约 | 语录↔人物、分组、DOM id、无全角逗号、无重复 | `npm run verify`（`tools/verify-data.mjs`，零依赖） |
+| 语法检查 | 全部源码可解析 | `node --check` 逐文件,无输出即过 |
+| 数据契约 | 语录↔人物、分组、DOM id、无全角逗号、无重复 | `npm run verify`（`tools/verify-data.mjs`,零依赖） |
 | 图像管线回归 | 面部影调、细节、高光、边界与确定性 | `node tools/test-image-pipeline.mjs`（零依赖测试文件,使用 Node 内置断言） |
-| 构建 | 产物可生成、体积口径 | `npm run build`，退出码 0（单 chunk 超 900 kB 时会打印 `chunk size` 警告，属已知设计，见 `AGENTS.md`） |
-| 浏览器实测 | 交互与三种姿态 | `npm run preview` 开 `http://localhost:4173/`，四个方向各点一遍星 |
+| 构建 | 产物可生成、体积口径 | `npm run build`,退出码 0（单 chunk 超 900 kB 时会打印 `chunk size` 警告,属已知设计,见 `AGENTS.md`） |
+| 浏览器实测 | 交互与三种姿态 | `npm run preview` 开 `http://localhost:4173/`,四个方向各点一遍星 |
 
 ## 运行命令
 
@@ -60,12 +60,12 @@ grep -rn "easeInOutCubic" src/       # 仅剩 src/core/easing.js 单源定义与
 | 动了什么 | 必须跑 | 通过判据 |
 |---|---|---|
 | 任意 `.js` | `node --check` 全量循环 | 无输出 |
-| 任意代码 | `npm run build` | 退出码 0（chunk 警告为已知设计，非失败） |
+| 任意代码 | `npm run build` | 退出码 0（chunk 警告为已知设计,非失败） |
 | `src/data/quotes.js`、`figures.js` | `npm run verify` + 「数据规模」复核命令 | verify 退出码 0；句数与预期一致 |
 | `data/quotes-src/` 批次文件 | `node tools/selfcheck.mjs --all` → `node tools/merge.mjs` → `npm run verify` | selfcheck 问题 0 个 |
 | 图像管线或大型肖像掩膜 | 图像回归 → 两次完整生成并比 SHA-256 → build → preview | 回归通过；两轮逐字节一致；固定与按需肖像通过视觉验收 |
-| `tools/emblem-ref.png` 或 make-emblem | `node tools/make-emblem.mjs` | 点位仍 3400，徽章能认出镰刀锤头 |
-| `cloud.js` / `scene.js` 位置公式 | `npm run dev` 逐姿态点星 | 成形/散开/徽章都能点中，气泡与卡片同人同句 |
+| `tools/emblem-ref.png` 或 make-emblem | `node tools/make-emblem.mjs` | 点位仍 3400,徽章能认出镰刀锤头 |
+| `cloud.js` / `scene.js` 位置公式 | `npm run dev` 逐姿态点星 | 成形/散开/徽章都能点中,气泡与卡片同人同句 |
 | `index.html` 的 DOM | `npm run dev` 开控制台 | 无 `null` 报错；19 个被引用 id 都在（枚举复核：`grep -o "getElementById('[^']*')" src/main.js \| sort -u \| wc -l`） |
 | `src/style.css` 或 `src/core/easing.js` 的动效 | 「动效令牌哨兵」三条 grep（见上节） | `var(--dur` 引用 >0；裸秒行均带豁免注释；`easeInOutCubic` 仅 easing.js 单源+引用 |
 | 提交前 | `(cd .. && python 文档标准/check_docs.py Marx_Cloud)` | 退出码 0,无阻断项 |

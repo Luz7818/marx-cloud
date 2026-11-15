@@ -76,7 +76,7 @@
 
 1. 本文件(`AGENTS.md`)
 2. [TODO.md](TODO.md)
-3. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)(30 行职责表、11 条关键约定、数据流水线在这里)
+3. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)(逐文件职责表、11 条关键约定、数据流水线在这里)
 4. [docs/GET-START.md](docs/GET-START.md)
 5. [HISTORY.md](HISTORY.md)
 6. 与任务相关的 [docs/CODE-STYLE.md](docs/CODE-STYLE.md)、[docs/TESTING.md](docs/TESTING.md)、[docs/GIT.md](docs/GIT.md)
@@ -97,7 +97,7 @@
 | 产物 JS | 磁盘文件 1,518,998 字节 / gzip 实测约 469.0 kB;`npm run build` 打印的 `1,027.37 kB` 是**字符数口径**(UTF-16 单元,中文语录按 1 计),落盘成 UTF-8 后中文按 3 字节展开,所以对账磁盘必须用 `wc -c`,别拿打印值对 | `wc -c dist/assets/*.js`;`gzip -c dist/assets/*.js \| wc -c` |
 | 产物 CSS | 28.52 kB / gzip 6.18 kB | `npm run build` 末三行 |
 | 产物 HTML | 6.23 kB / gzip 2.4 kB(含工具栏内联图标与快捷键帮助层) | `npm run build` 末三行 |
-| dist 全量 | 约 10.97 MiB = `assets/` 1,547,522(JS 磁盘 1519k + CSS 28.5k)+ `index.html` 6,231 + 4 张固定肖像掩膜 1,056,817 + `portraits/` 换装掩膜 8,329,530(84 张,按需加载)+ `avatars/` 553,550(88 张)+ `README.md` 与 `CREDITS.md`(随文档改动而变,不写死总数) | `du -sb dist \| cut -f1`;分项 `du -sb dist/*` |
+| dist 全量 | 约 10.97 MiB = `assets/` 1,547,522(JS 磁盘 1519k + CSS 28.5k)+ `index.html` 6,230 + 4 张固定肖像掩膜 1,056,817 + `portraits/` 换装掩膜 8,329,530(84 张,按需加载)+ `avatars/` 553,550(88 张)+ `README.md` 与 `CREDITS.md`(随文档改动而变,不写死总数) | `du -sb dist \| cut -f1`;分项 `du -sb dist/*` |
 | 语法检查 | 30 个源码文件(`src` 18 + `tools` 11 含测试与 lib 子目录 + `vite.config.js`)全部通过 | `files="$(find src tools -type f \( -name '*.js' -o -name '*.mjs' \) -print) vite.config.js";printf '%s\n' $files \| wc -l;for f in $files;do node --check "$f" \|\| echo "FAIL $f";done` |
 | 数据契约校验 | `npm run verify`(`tools/verify-data.mjs`,零依赖):语录↔人物 id、每人物至少 1 条、分组 key、DOM id、无全角逗号、无重复(f+t)、肖像清单文件存在 | 退出码 0,结尾打印「数据契约校验通过:91 位人物 / N 条语录 / 4 个分组 / 肖像平面 4 块」 |
 | lint / 类型检查 / 格式化 | 无配置也无依赖 | `git ls-files` 里没有 `eslint*`、`tsconfig*`、`prettier*` |

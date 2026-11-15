@@ -14,7 +14,7 @@
 | 文件 | 干什么 | 对外的东西 |
 |---|---|---|
 | `main.js` | 装配层:建索引、按语录数加权分星、拼粒子属性、接线 UI 与场景、按键、帧率自适应 | 不导出任何东西。`window.__dbg` 是刻意留的调试句柄 |
-| `style.css` | 全部界面样式(1358 行,复核:`wc -l src/style.css`),含一个 `@media (max-width: 720px)` 管移动端与一段 `prefers-reduced-motion` 降级 | 由 `main.js` 第一行 `import './style.css'` 引入 |
+| `style.css` | 全部界面样式(1358 行,复核:`wc -l src/style.css`),含 `@media (max-width: 720px)` 管移动端、`@media (max-width: 1000px)` 管图标化、一段 `prefers-reduced-motion` 降级与 `(hover: hover)` 触屏收敛(复核:`grep -n "@media" src/style.css`) | 由 `main.js` 第一行 `import './style.css'` 引入 |
 | `core/mask.js` | 把 `public/*-mask.png` 的亮度变成星尘点位 | `samplePortrait(url,count,opts)`、`samplePortraits(urls,count,opts)`;`opts.rng` 可注入确定性随机 |
 | `core/rand.js` | 确定性随机工具:mulberry32 序列、FNV-1a 字符串种子、无状态 hash01 | 星↔句稳定配对的种子源,被 `main.js`/`cloud.js` 使用 |
 | `core/easing.js` | 动效曲线单源:JS 逐帧动效统一引用 `easeInOutCubic`,与 `style.css` 的 `--ease-in-out` 令牌同值同语义,改值需同批同改 | `easeInOutCubic`,被 `main.js`/`core/scene.js` 引用 |

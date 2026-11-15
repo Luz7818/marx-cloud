@@ -92,7 +92,7 @@ dist/assets/index-*.js     1,027.37 kB │ gzip: 470.41 kB
 ✓ built in 1.40s
 ```
 
-体积行是构建器的字符数口径（中文语录落盘成 UTF-8 后字节更多，磁盘见 `wc -c dist/assets/*`）。
+体积行是构建器的字符数口径（中文语录落盘成 UTF-8 后字节更多,磁盘见 `wc -c dist/assets/*`）。
 
 通过标准:退出码 0、`✓ built in`。单 chunk 超 900 kB 时会打印 `chunk size` 警告——当前 JS 约 1,027 kB,警告必然出现,属已知设计(见 `AGENTS.md`),退出码 0 即通过。
 产物在 `dist/`(已 gitignore,不要提交):一个 HTML、一个 CSS、一个 JS,外加 Vite 从
@@ -166,6 +166,7 @@ npm run preview
 | 顶栏「速度」滑杆 | `scene.setSpeed()` | 自动巡游速度,0.4–2.4 倍,步长 0.2 |
 | 顶栏「思想家列表」 | 切 `body.panel-open` | 开合左栏 |
 | 顶栏「随机漫游」 | `main.js` 的 `randomRoam()` | 随机飞往一位有肖像的思想家并读一句,同 `X` |
+| 顶栏「每日一句」 | `main.js` 的 `dailyIdx()` | 按日期确定性取一句并展开语录卡,同 `R` |
 | 顶栏「?」 | `toggleHelp()` | 快捷键帮助层,点任意处或 `Esc` 关闭 |
 | 顶栏「关于」 | 重开引导 | 再看一次开场三页 |
 | 网址加 `#q=N` | `main.js` 解析 hash | 直达下标为 N 的那句(**从 0 起**,所以卡片显示"第 N+1 句") |
