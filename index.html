@@ -8,95 +8,163 @@
     <title>思想云 · Marx Cloud —— 马克思主义经典星图</title>
   </head>
   <body>
-    <canvas id="scene"></canvas>
-    <div id="vignette"></div>
-
-    <header id="brand">
+    <header id="brand" data-chrome>
       <h1>思想云</h1>
-      <p>Marx Cloud · 马克思主义经典星图</p>
+      <p class="brand-latin">MARX CLOUD</p>
+      <p class="brand-sub">马克思主义经典星图</p>
+      <p class="brand-note">图版 I · <span data-stat="figures">91</span> 位思想家 · <span data-stat="quotes">5897</span> 句</p>
       <a class="back" href="../">← 返回主页</a>
     </header>
 
-    <nav id="toolbar">
-      <button id="btn-panel" type="button" title="思想家列表">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M3 5h18v2H3zm0 6h12v2H3zm0 6h16v2H3z"/></svg>
+    <nav id="toolbar" aria-label="主控" data-chrome>
+      <button id="btn-panel" type="button" title="思想家列表" aria-controls="panel" aria-expanded="false" aria-label="打开思想家列表">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5h18v2H3zm0 6h12v2H3zm0 6h16v2H3z"/></svg>
         <span class="btn-t">思想家</span>
       </button>
-      <button id="btn-view" type="button" title="切换视图:四向肖像 / 镰刀锤头徽章">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 4C6.5 4 2.7 8.9 1.3 11.4a1.2 1.2 0 0 0 0 1.2C2.7 15.1 6.5 20 12 20s9.3-4.9 10.7-7.4a1.2 1.2 0 0 0 0-1.2C21.3 8.9 17.5 4 12 4zm0 13a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>
-        <span class="btn-t">视图·肖像</span>
-      </button>
-      <button id="btn-daily" type="button" title="按日期取一句每日经典(R 键)">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-6a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V2a1 1 0 0 1 1-1zm0 18a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zM2 11h2a1 1 0 1 1 0 2H2a1 1 0 1 1 0-2zm18 0h2a1 1 0 1 1 0 2h-2a1 1 0 1 1 0-2zM4.9 3.5l1.4 1.4A1 1 0 1 1 4.9 6.3L3.5 4.9a1 1 0 0 1 1.4-1.4zm12.8 12.8l1.4 1.4a1 1 0 1 1-1.4 1.4l-1.4-1.4a1 1 0 0 1 1.4-1.4zm1.4-12.8a1 1 0 0 1 0 1.4l-1.4 1.4a1 1 0 1 1-1.4-1.4l1.4-1.4a1 1 0 0 1 1.4 0zM7 15.6a1 1 0 0 1 0 1.4l-1.4 1.4a1 1 0 1 1-1.4-1.4l1.4-1.4a1 1 0 0 1 1.4 0z"/></svg>
+      <div id="btn-view" class="seg" role="radiogroup" aria-label="视图">
+        <button class="seg-btn" type="button" role="radio" data-view="portrait" aria-checked="true" tabindex="0" aria-label="视图:肖像">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 4C6.5 4 2.7 8.9 1.3 11.4a1.2 1.2 0 0 0 0 1.2C2.7 15.1 6.5 20 12 20s9.3-4.9 10.7-7.4a1.2 1.2 0 0 0 0-1.2C21.3 8.9 17.5 4 12 4zm0 13a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>
+          <span class="btn-t">肖像</span>
+        </button>
+        <button class="seg-btn" type="button" role="radio" data-view="group" aria-checked="false" tabindex="-1" aria-label="视图:徽章">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3l9 9-9 9-9-9z"/><path fill="currentColor" d="M12 9l3 3-3 3-3-3z"/></svg>
+          <span class="btn-t">徽章</span>
+        </button>
+      </div>
+      <button id="btn-daily" type="button" title="按日期取一句每日经典(R 键)" aria-label="每日一句">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-6a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V2a1 1 0 0 1 1-1zm0 18a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zM2 11h2a1 1 0 1 1 0 2H2a1 1 0 1 1 0-2zm18 0h2a1 1 0 1 1 0 2h-2a1 1 0 1 1 0-2zM4.9 3.5l1.4 1.4A1 1 0 1 1 4.9 6.3L3.5 4.9a1 1 0 0 1 1.4-1.4zm12.8 12.8l1.4 1.4a1 1 0 1 1-1.4 1.4l-1.4-1.4a1 1 0 0 1 1.4-1.4zm1.4-12.8a1 1 0 0 1 0 1.4l-1.4 1.4a1 1 0 1 1-1.4-1.4l1.4-1.4a1 1 0 0 1 1.4 0zM7 15.6a1 1 0 0 1 0 1.4l-1.4 1.4a1 1 0 1 1-1.4-1.4l1.4-1.4a1 1 0 0 1 1.4 0z"/></svg>
         <span class="btn-t">每日一句</span>
       </button>
-      <button id="btn-random" type="button" title="随机飞往一位思想家并读一句(X 键)">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 4h4v4M4 20L20 4M20 16v4h-4M14 14l6 6M4 4l5 5"/></svg>
+      <button id="btn-random" type="button" title="随机飞往一位思想家并读一句(X 键)" aria-label="随机漫游">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 4h4v4M4 20L20 4M20 16v4h-4M14 14l6 6M4 4l5 5"/></svg>
         <span class="btn-t">随机漫游</span>
       </button>
-      <button id="btn-quality" type="button" title="画质:自动=按帧率自适应;高=满粒子;低=弱显卡">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2v16a8 8 0 0 0 0-16z"/></svg>
-        <span class="btn-t">画质·自动</span>
-      </button>
-      <label id="speed-wrap" title="自动巡游速度">
-        <span class="sp-label">速度</span>
-        <input id="speed" type="range" min="0.4" max="2.4" step="0.2" value="1" />
-      </label>
-      <button id="btn-void" type="button" title="点击虚空时是否随机拾起一句">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M11 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6zm8 11l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3z"/></svg>
-        <span class="btn-t">拾句·开</span>
-      </button>
-      <button id="btn-about" type="button" title="关于">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
-        <span class="btn-t">关于</span>
-      </button>
-      <button id="btn-help" type="button" title="快捷键帮助(? 键)" aria-label="快捷键帮助">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M11.2 15h1.9v2h-1.9v-2zM12 5.2c2.1 0 3.8 1.5 3.8 3.5 0 1.3-.6 2.1-1.8 2.9-.9.6-1.2 1-1.2 1.8v.3h-1.9v-.5c0-1.2.5-2 1.7-2.8.8-.6 1.2-1 1.2-1.7 0-1-.8-1.7-1.8-1.7-1.1 0-1.8.7-1.8 1.9H9.3c0-2.1 1.2-3.7 2.7-3.7z"/></svg>
+      <button class="obs-toggle" type="button" title="观测台" aria-haspopup="dialog" aria-expanded="false" aria-controls="observatory" aria-label="观测台">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 12h4m8 0h4M12 4v4m0 8v4"/></svg>
+        <span class="btn-t">观测台</span>
       </button>
     </nav>
 
-    <aside id="panel"></aside>
-
-    <div id="tooltip"></div>
-    <div id="quote-card"></div>
-
-    <div id="figure-caption">
-      <span id="cap-ava"></span>
-      <span class="cap-dot"></span>
-      <span class="cap-main">
-        <b class="cap-name"></b>
-        <span class="cap-sub"></span>
-      </span>
-    </div>
-
-    <footer id="hint">拖拽 / 滚轮漫游 · 每 <b>90°</b> 换一位思想家 · 侧栏点亮任何人,星河为其重排头像 · 点星尘读语录 · 点虚空捞一句 · <kbd>R</kbd> 每日一句 · <kbd>X</kbd> 随机漫游 · <kbd>H</kbd> 隐藏界面 · <kbd>F</kbd> 全屏 · <kbd>P</kbd> 暂停 · <kbd>?</kbd> 快捷键</footer>
-
-    <div id="intro"></div>
-
-    <div id="kbd-help" role="dialog" aria-label="快捷键帮助">
-      <div class="kb-card">
-        <div class="kb-title">快捷键</div>
-        <div class="kb-grid">
-          <kbd>拖拽</kbd><span>环绕星图</span>
-          <kbd>滚轮</kbd><span>推近 / 拉远</span>
-          <kbd>W A S D</kbd><span>俯仰 / 偏航飞行(Shift 加速)</span>
-          <kbd>Q E</kbd><span>进 / 退</span>
-          <kbd>R</kbd><span>每日一句</span>
-          <kbd>X</kbd><span>随机漫游:飞往一位思想家并读一句</span>
-          <kbd>P</kbd><span>暂停 / 恢复自动巡游</span>
-          <kbd>H</kbd><span>隐藏全部界面(截图)</span>
-          <kbd>F</kbd><span>全屏</span>
-          <kbd>Esc</kbd><span>关闭语录卡 / 本帮助</span>
-          <kbd>← →</kbd><span>同人物上一条 / 下一条(卡片打开时)</span>
-          <kbd>/</kbd><span>聚焦侧栏搜索</span>
+    <section id="observatory" class="observatory" role="dialog" aria-label="观测台" aria-hidden="true" inert data-chrome>
+      <div class="obs-head">
+        <span class="obs-title">观测台</span>
+        <span class="obs-latin">OBSERVATORY</span>
+      </div>
+      <div class="obs-row">
+        <span class="obs-label">拾句</span>
+        <button id="btn-void" class="obs-switch" type="button" role="switch" aria-checked="true" aria-label="拾句:点击虚空随机拾起一句" title="点击虚空时是否随机拾起一句">
+          <svg class="void-ico void-ico-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M11 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6zm8 11l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3z"/></svg>
+          <svg class="void-ico void-ico-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M11 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l16 16"/></svg>
+          <span class="void-state">开</span>
+        </button>
+      </div>
+      <div class="obs-row obs-row-quality">
+        <span class="obs-label">画质</span>
+        <div id="btn-quality" class="obs-seg" role="radiogroup" aria-label="画质">
+          <button type="button" role="radio" data-quality="auto" aria-checked="true" tabindex="0" aria-label="画质:自动" title="按帧率自适应粒子预算">自动</button>
+          <button type="button" role="radio" data-quality="high" aria-checked="false" tabindex="-1" aria-label="画质:高" title="满粒子">高</button>
+          <button type="button" role="radio" data-quality="low" aria-checked="false" tabindex="-1" aria-label="画质:低" title="低粒子预算,适合弱显卡">低</button>
         </div>
-        <div class="kb-tip">点击任意处关闭</div>
+        <p class="obs-desc">自动按帧率自适应 · 高为满粒子 · 低耗显卡</p>
+      </div>
+      <div class="obs-row obs-row-speed">
+        <span class="obs-label">巡游速度</span>
+        <div class="obs-speed-ctl">
+          <label id="speed-wrap" title="自动巡游速度">
+            <span class="sp-label sr-only">速度</span>
+            <input id="speed" type="range" min="0.4" max="2.4" step="0.2" value="1" aria-label="巡游速度" aria-valuetext="1.0 倍" />
+            <span class="sp-val" aria-hidden="true">1.0×</span>
+          </label>
+          <div class="sp-ticks" aria-hidden="true"><span>0.4×</span><span>1×</span><span>2.4×</span></div>
+        </div>
+      </div>
+      <button id="btn-about" class="obs-action" type="button">关于</button>
+      <button id="btn-help" class="obs-action" type="button">观测指南(?)</button>
+      <div class="obs-row obs-row-random">
+        <span class="obs-label">随机漫游</span>
+        <button class="obs-random" type="button">随机飞往一位思想家</button>
+      </div>
+      <div class="obs-foot"><span data-pause-state>巡游:进行中</span></div>
+    </section>
+
+    <button class="panel-spine" type="button" aria-controls="panel" aria-expanded="false" aria-label="展开思想家列表" data-chrome>
+      <span class="spine-label">思想家 · <span data-stat="figures">91</span></span>
+    </button>
+
+    <aside id="panel" aria-label="星表目录" inert data-chrome></aside>
+
+    <main class="stage">
+      <canvas id="scene"></canvas>
+      <div id="vignette"></div>
+      <div id="tooltip" aria-hidden="true" data-chrome></div>
+      <div id="quote-card" inert data-chrome></div>
+      <div id="figure-caption" data-chrome>
+        <span id="cap-ava"></span>
+        <span class="cap-dot"></span>
+        <span class="cap-main">
+          <b class="cap-name"></b>
+          <span class="cap-sub"></span>
+        </span>
+        <span class="cap-live sr-only" aria-live="polite"></span>
+      </div>
+    </main>
+
+    <footer id="hint" data-chrome>
+      <span class="hint-text">拖拽漫游 · 点星读句 · 悬停窥句</span>
+      <button class="hint-help" type="button" aria-label="查看快捷键帮助">快捷键 ?</button>
+    </footer>
+
+    <div id="intro" data-chrome inert></div>
+
+    <div id="kbd-help" role="dialog" aria-modal="true" aria-label="观测指南" data-chrome inert>
+      <div class="kb-card">
+        <div class="kb-head">
+          <div class="kb-heading">
+            <span class="kb-kicker">LEGEND</span>
+            <h2 class="kb-title">观测指南</h2>
+          </div>
+          <button class="kb-close" type="button" aria-label="关闭观测指南">×</button>
+        </div>
+        <div class="kb-cols">
+          <section class="kb-sec" aria-label="漫游">
+            <h3 class="kb-sec-title">漫游</h3>
+            <dl class="kb-rows">
+              <dt><kbd>拖拽</kbd></dt><dd>环绕星图</dd>
+              <dt><kbd>滚轮</kbd></dt><dd>推近 / 拉远</dd>
+              <dt><kbd>W A S D</kbd></dt><dd>俯仰 / 偏航飞行(Shift 加速)</dd>
+              <dt><kbd>Q E</kbd></dt><dd>进 / 退</dd>
+            </dl>
+          </section>
+          <section class="kb-sec" aria-label="阅读">
+            <h3 class="kb-sec-title">阅读</h3>
+            <dl class="kb-rows">
+              <dt><kbd>R</kbd></dt><dd>每日一句</dd>
+              <dt><kbd>X</kbd></dt><dd>随机漫游:飞往一位思想家并读一句</dd>
+              <dt><kbd>P</kbd></dt><dd>暂停 / 恢复自动巡游</dd>
+              <dt><kbd>← →</kbd></dt><dd>同人物上一条 / 下一条(卡片打开时)</dd>
+              <dt><kbd>/</kbd></dt><dd>聚焦当前页签搜索框</dd>
+              <dt><kbd>?</kbd></dt><dd>打开 / 关闭本指南</dd>
+              <dt><kbd>H</kbd></dt><dd>隐藏全部界面(截图)</dd>
+              <dt><kbd>F</kbd></dt><dd>全屏</dd>
+              <dt><kbd>Esc</kbd></dt><dd>逐层关闭最上层:指南 / 开场 → 观测台 → 语录卡 → 侧栏</dd>
+            </dl>
+          </section>
+        </div>
+        <p class="kb-note">观测台内可调画质三档(自动 / 高 / 低,<kbd>?lite</kbd> 锁定低档)、巡游速度 0.4–2.4× 与拾句开关。</p>
+        <div class="kb-tip">按 ? 或 Esc 关闭</div>
       </div>
     </div>
 
-    <div id="loading">
-      <div class="load-ring"></div>
+    <div id="loading" role="status" aria-live="polite" aria-busy="true">
+      <div class="load-mark" aria-hidden="true">
+        <svg class="load-ring" viewBox="0 0 48 48" focusable="false" aria-hidden="true">
+          <circle class="load-track" cx="24" cy="24" r="23.5"></circle>
+          <circle class="load-arc" cx="24" cy="24" r="23.5"></circle>
+        </svg>
+        <span class="load-core"></span>
+      </div>
       <div class="load-text">正在汇聚思想星尘……</div>
+      <div class="load-bar" aria-hidden="true"></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

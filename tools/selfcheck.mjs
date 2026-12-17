@@ -1,13 +1,16 @@
 /**
  * 语录批次自检(数据扩充流水线专用,不进构建)。
- * 用法:node tools/selfcheck.mjs <批次名>            # 校验 data/quotes-src/quotes-<批次名>*.ndjson
- *       node tools/selfcheck.mjs --all               # 校验 data/quotes-src/ 下全部 ndjson
- *       node tools/selfcheck.mjs --post              # 合并后自检:跳过「与现有语录库重复」检查
- * 检查:行可解析 / f 合法 / w 以《开头 / y 合法 / t 长度与禁用字符(全角逗号、半角双引号)/ 批内重复 / 与现有库重复。
+ * 用法:
+ *   node tools/selfcheck.mjs <批次名>   # 合并前严格校验 data/quotes-src/quotes-<批次名>*.ndjson
+ *   node tools/selfcheck.mjs --all      # 合并后全量体检:库内 quotes.js + 全部批次 ndjson
+ *   node tools/selfcheck.mjs --post     # 兼容旧开关;--all 下已入库重复只计数不报错
+ * 校验:JSON 解析 / 对象形态 / f 合法 / w 以《》包裹 / y 合法 / t 长度与禁用字符(全角逗号、
+ *       半角双引号、< >、控制字符) / 批内批间重复 / 与现有库重复(合并前严格模式)。
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readBatchLines, validateBatchQuote, validateLibraryQuote, quoteKey } from './lib/data-quality.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -17,45 +20,110 @@ const { figures } = await import('file://' + join(root, 'src/data/figures.js').r
 const validIds = new Set(figures.map(f => f.id));
 
 const args = process.argv.slice(2);
-const post = args.includes('--post'); // 合并后自检:跳过「与现有语录库重复」检查(批次已在库内)
-const argRaw = args.find(a => a !== '--post') || '--all';
-const arg = argRaw;
-const files = arg === '--all'
-  ? readdirSync(quotesSrc).filter(f => f.endsWith('.ndjson'))
-  : readdirSync(quotesSrc).filter(f => f.startsWith(`quotes-${arg}`) && f.endsWith('.ndjson'));
-if (!files.length) { console.error(`找不到批次文件:quotes-${arg}*.ndjson`); process.exit(2); }
+const post = args.includes('--post');
+const batchArg = args.find(a => !a.startsWith('--'));
+const allMode = args.includes('--all') || !batchArg;
 
-const existing = new Set(post ? [] : quotes.map(q => q.f + '|' + q.t.replace(/\s+/g, '')));
-const seen = new Set();
-let bad = 0, total = 0;
-const perFig = {};
+let allFiles;
+try {
+  allFiles = readdirSync(quotesSrc).filter(f => f.endsWith('.ndjson')).sort();
+} catch (err) {
+  console.error(`无法读取批次目录 ${quotesSrc}: ${err.message}`);
+  process.exit(2);
+}
+const files = allMode ? allFiles : allFiles.filter(f => f.startsWith(`quotes-${batchArg}`));
+if (!files.length) {
+  console.error(allMode ? '找不到批次文件:*.ndjson' : `找不到批次文件:quotes-${batchArg}*.ndjson`);
+  process.exit(2);
+}
+const fileSet = new Set(files);
+const entries = readBatchLines(quotesSrc).filter(e => fileSet.has(e.file));
 
-for (const file of files) {
-  const lines = readFileSync(join(quotesSrc, file), 'utf8').split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].trim();
-    if (!raw) continue;
-    total++;
-    const at = `${file}:${i + 1}`;
-    let o;
-    try { o = JSON.parse(raw); } catch (e) { console.log(`${at} JSON解析失败: ${e.message}`); bad++; continue; }
-    const fail = (m) => { console.log(`${at} ${m}`); bad++; };
-    if (!validIds.has(o.f)) fail(`非法人物id "${o.f}"(必须是 figures.js 中的 id)`);
-    if (typeof o.w !== 'string' || !o.w.startsWith('《') || !o.w.endsWith('》')) fail(`w 字段应以《》包裹,得到 "${o.w}"`);
-    if (!(o.y === null || (Number.isInteger(o.y) && o.y > 1400 && o.y < 2100))) fail(`y 应为年份整数或 null,得到 ${o.y}`);
-    if (typeof o.t !== 'string' || o.t.length < 6 || o.t.length > 130) fail(`t 长度 ${o.t ? o.t.length : 0} 超出 6~130`);
-    if (o.t && o.t.includes('\uFF0C')) fail('t 含全角逗号 U+FF0C,必须改为半角 ,');
-    if (o.t && o.t.includes('"')) fail('t 含半角双引号,必须改为全角引号“”');
-    if (o.t && o.t.includes('\u2014\u2014') === false && /——/.test(o.t) === false) { /* 破折号允许,不做检查 */ }
-    const key = o.f + '|' + String(o.t || '').replace(/\s+/g, '');
-    if (seen.has(key)) fail('批内重复');
-    if (existing.has(key)) fail('与现有语录库重复(请换一条)');
-    seen.add(key);
-    perFig[o.f] = (perFig[o.f] || 0) + 1;
+function printPerFigure(perFig) {
+  console.log('---- 每人物条数 ----');
+  for (const [f, n] of Object.entries(perFig).sort((a, b) => a[0].localeCompare(b[0]))) {
+    console.log(`  ${f.padEnd(16)} ${n}`);
   }
 }
 
-console.log('---- 每人物条数 ----');
-for (const [f, n] of Object.entries(perFig).sort((a, b) => a[0].localeCompare(b[0]))) console.log(`  ${f.padEnd(16)} ${n}`);
+if (allMode) {
+  let bad = 0;
+  let total = 0;
+  let inLib = 0;
+  let notInLib = 0;
+  const libKeys = new Set();
+  const seen = new Set();
+  const batchKeys = new Set();
+  const perFig = {};
+
+  for (let i = 0; i < quotes.length; i++) {
+    for (const m of validateLibraryQuote(quotes[i], validIds)) {
+      console.log(`quotes.js[${i}] ${m}`);
+      bad++;
+    }
+    libKeys.add(quoteKey(quotes[i]));
+  }
+
+  for (const entry of entries) {
+    total++;
+    if (entry.error) {
+      console.log(`${entry.at} JSON解析失败: ${entry.error}`);
+      bad++;
+      continue;
+    }
+    const o = entry.value;
+    for (const m of validateBatchQuote(o, validIds)) {
+      console.log(`${entry.at} ${m}`);
+      bad++;
+    }
+    const isObj = !!o && typeof o === 'object' && !Array.isArray(o);
+    if (isObj && typeof o.f === 'string') perFig[o.f] = (perFig[o.f] || 0) + 1;
+    if (isObj && typeof o.f === 'string' && typeof o.t === 'string') {
+      const key = quoteKey(o);
+      batchKeys.add(key);
+      if (libKeys.has(key)) inLib++; else notInLib++;
+      if (seen.has(key)) {
+        console.log(`${entry.at} 批内或批间重复`);
+        bad++;
+      }
+      seen.add(key);
+    }
+  }
+
+  const libOnly = [...libKeys].filter(k => !batchKeys.has(k)).length;
+  printPerFigure(perFig);
+  console.log(`库内独有 ${libOnly} 条(不在批次中)`);
+  console.log(`库内 ${quotes.length} 条 + 批次 ${total} 条(已入库 ${inLib},未入库 ${notInLib}),问题 ${bad} 个${bad ? '(需修复到 0)' : ' ✓'}`);
+  process.exit(bad ? 1 : 0);
+}
+
+// 合并前严格模式:批次自身 + 与现有库重复均报错(--post 兼容:跳过与现有库重复检查)
+const existing = new Set(post ? [] : quotes.map(quoteKey));
+const seen = new Set();
+let bad = 0;
+let total = 0;
+const perFig = {};
+
+for (const entry of entries) {
+  total++;
+  if (entry.error) {
+    console.log(`${entry.at} JSON解析失败: ${entry.error}`);
+    bad++;
+    continue;
+  }
+  const o = entry.value;
+  const fail = (m) => { console.log(`${entry.at} ${m}`); bad++; };
+  for (const m of validateBatchQuote(o, validIds)) fail(m);
+  const isObj = !!o && typeof o === 'object' && !Array.isArray(o);
+  if (isObj && typeof o.f === 'string') perFig[o.f] = (perFig[o.f] || 0) + 1;
+  if (isObj && typeof o.f === 'string' && typeof o.t === 'string') {
+    const key = quoteKey(o);
+    if (seen.has(key)) fail('批内重复');
+    if (!post && existing.has(key)) fail('与现有语录库重复(请换一条)');
+    seen.add(key);
+  }
+}
+
+printPerFigure(perFig);
 console.log(`共 ${total} 条,问题 ${bad} 个${bad ? '(需修复到 0)' : ' ✓'}`);
 process.exit(bad ? 1 : 0);

@@ -1,94 +1,167 @@
 /**
- * 开场引导(1/3 三页,致敬《诗云》)。
+ * 开场扉页(单页,致敬《诗云》)。
+ * 语义:role=dialog aria-modal=true aria-labelledby=intro-title;打开时记录触发元素、
+ * 锁定背景(逐元素保存/恢复 inert)、聚焦主按钮并启用 Tab 焦点陷阱。
+ * 用户进入 / 跳过 / 关闭走 onEnter({ user: true }) 并归还焦点与解锁;
+ * immediate 走 finishInstant(不展示、不改 seen、仍调 onEnter({ user: false })).
+ * Esc 由 main.js 单一分发器调用返回的 close();本模块不自带 window keydown。
  */
-export function initIntro(container, { onEnter, immediate = false, stats = '两百年来,一代代思想家写下无数经典' } = {}) {
-  const slides = [
-    {
-      cls: 's1',
-      html: `
-        <div class="intro-kicker">Marx Cloud</div>
-        <h1 class="intro-title">思想云</h1>
-        <p class="intro-sub">一张可漫游的马克思主义经典星图</p>
-        <div class="intro-credit">灵感致敬刘慈欣《诗云》</div>
-      `
-    },
-    {
-      cls: 's2',
-      html: `
-        <p class="intro-line">${stats}。</p>
-        <p class="intro-line">它们不是散落的碎片,<em>而是一团云</em>。</p>
-      `
-    },
-    {
-      cls: 's3',
-      html: `
-        <p class="intro-line">万点星辰,随视角流转:</p>
-        <p class="intro-line">每转过 <em>90°</em>,便汇聚成一位思想家的肖像。</p>
-        <p class="intro-line">点击星尘,读到一句经典;点击虚空,<em>捞起一句</em>。</p>
-        <p class="intro-line small">拖拽 / WASD 飞行 · 滚轮缩放 · 左侧点亮或搜索一位思想家 · X 随机漫游 · H 隐藏界面 · F 全屏 · P 暂停巡游 · ? 快捷键</p>
-        <p class="intro-line small">卡片上可 <em>收进拾遗</em>、<em>留影</em>、复制与分享这一句</p>
-        <button class="intro-enter" type="button">进入星图</button>
-      `
-    }
-  ];
+import { focusables, trapTab, lockBackground, unlockBackground } from './dialog.js';
 
-  let i = 0;
-  let done = false;
+const LEAVE_MS = 360; // 与 CSS --dur-drawer(.34s) 对齐 + 20ms 余量
 
+function canFocus(el) {
+  if (!el || !el.isConnected) return false;
+  if (el === document.body || el === document.documentElement) return false;
+  if (el.inert) return false;
+  if (typeof el.closest === 'function' && el.closest('[inert]')) return false;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+  return el.getClientRects().length > 0;
+}
+
+export function initIntro(container, {
+  onEnter = null,
+  onOpen = null,
+  immediate = false,
+  stats = { figures: 0, quotes: 0, groups: 0 }
+} = {}) {
   container.innerHTML = `
-    <div class="intro-stage">
-      <div class="intro-page"></div>
-      <div class="intro-pager">1 / 3</div>
-      <div class="intro-skip">跳过</div>
+    <div class="intro-sheet">
+      <span class="intro-seal" aria-hidden="true"></span>
+      <div class="intro-kicker">MARX CLOUD · 图版 I</div>
+      <h1 class="intro-title" id="intro-title">思想云</h1>
+      <p class="intro-sub">一张可漫游的马克思主义经典星图</p>
+      <div class="intro-stats" role="group" aria-label="星图规模">
+        <span class="intro-stat"><b data-intro-stat="figures"></b> 位思想家</span>
+        <span class="intro-stat"><b data-intro-stat="quotes"></b> 句经典</span>
+        <span class="intro-stat"><b data-intro-stat="groups"></b> 个分组</span>
+      </div>
+      <p class="intro-quote">每一颗星,都是一句尚未读完的诗。</p>
+      <button class="intro-enter" type="button">进入星图</button>
+      <button class="intro-skip" type="button">跳过</button>
+      <p class="intro-credit">灵感致敬 刘慈欣《诗云》</p>
     </div>
   `;
-  const page = container.querySelector('.intro-page');
-  const pager = container.querySelector('.intro-pager');
-  const skip = container.querySelector('.intro-skip');
 
-  function render() {
-    const s = slides[i];
-    page.className = `intro-page ${s.cls}`;
-    page.innerHTML = s.html;
-    // 动画名未变时浏览器不会重播,先摘掉再强制回流以重启进场动画
-    page.style.animation = 'none';
-    void page.offsetHeight;
-    page.style.animation = '';
-    pager.textContent = `${i + 1} / 3`;
-    pager.style.visibility = i === 0 ? 'hidden' : 'visible';
-    const enter = page.querySelector('.intro-enter');
-    if (enter) enter.addEventListener('click', (e) => { e.stopPropagation(); finish(); });
+  // 数据行动态统计:人数 / 句数 / 分组数由 main.js 传入真实数据
+  container.querySelectorAll('[data-intro-stat]').forEach((el) => {
+    const key = el.dataset.introStat;
+    if (key && stats && stats[key] != null) el.textContent = String(stats[key]);
+  });
+
+  container.setAttribute('role', 'dialog');
+  container.setAttribute('aria-modal', 'true');
+  container.setAttribute('aria-labelledby', 'intro-title');
+
+  const enterBtn = container.querySelector('.intro-enter');
+  const skipBtn = container.querySelector('.intro-skip');
+
+  let openState = false;
+  let leaving = false;
+  let hideTimer = 0;
+  let lockEntries = null;
+  let opener = null;
+
+  // 背景元素:全部 [data-chrome] + #observatory + #scene(排除扉页自身)
+  function backgroundElements() {
+    const els = [...document.querySelectorAll('[data-chrome], .boot-error')].filter(
+      (el) => el !== container && !container.contains(el)
+    );
+    const sceneEl = document.querySelector('#scene');
+    if (sceneEl && sceneEl !== container && !els.includes(sceneEl)) els.push(sceneEl);
+    return els;
   }
 
-  function advance() {
-    if (done) return;
-    i += 1;
-    if (i >= slides.length) { finish(); return; }
-    render();
+  function releaseAndRestore() {
+    const entries = lockEntries;
+    lockEntries = null;
+    unlockBackground(entries);
+    const target = opener;
+    opener = null;
+    if (canFocus(target)) target.focus({ preventScroll: true });
+    else if (container.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
   }
 
-  function finish() {
-    if (done) return;
-    done = true;
+  // 用户主动进入 / 跳过 / Esc 关闭:标记 seen 由 onEnter({user:true}) 的 main 回调写入
+  function finish(user = true) {
+    if (!openState || leaving) return;
+    leaving = true;
+    clearTimeout(hideTimer);
+    hideTimer = 0;
     container.classList.add('leave');
-    setTimeout(() => { container.classList.remove('show'); }, 900);
-    onEnter && onEnter();
+    if (typeof onEnter === 'function') onEnter({ user: !!user });
+    hideTimer = setTimeout(() => {
+      hideTimer = 0;
+      leaving = false;
+      openState = false;
+      container.classList.remove('show', 'leave');
+      container.inert = true;
+      releaseAndRestore();
+    }, LEAVE_MS);
+  }
+
+  // 深链 / 已看过:不展示、不改 seen、不锁背景,只回调 onEnter({user:false})
+  function finishInstant() {
+    clearTimeout(hideTimer);
+    hideTimer = 0;
+    leaving = false;
+    openState = false;
+    container.classList.remove('show', 'leave');
+    container.inert = true;
+    if (typeof onEnter === 'function') onEnter({ user: false });
   }
 
   function open() {
-    done = false; i = 0;
+    clearTimeout(hideTimer);
+    hideTimer = 0;
+    if (leaving) {
+      // 退场定时器触发前立刻重开:取消旧定时,背景保持锁定,不重复 lock
+      leaving = false;
+      container.classList.remove('leave');
+      container.inert = false;
+      container.classList.remove('show');
+      void container.offsetWidth;
+      container.classList.add('show');
+      openState = true;
+      if (typeof onOpen === 'function') onOpen();
+      if (enterBtn) enterBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (openState) return;
+    const active = document.activeElement;
+    opener = active && active !== document.body && active !== document.documentElement ? active : null;
+    lockEntries = lockBackground(backgroundElements());
+    container.inert = false;
+    // 强制重排淡入(去硬闪):先清类再回流,再加 .show 触发 --dur-4 淡入
+    container.classList.remove('show', 'leave');
+    void container.offsetWidth;
     container.classList.add('show');
-    container.classList.remove('leave');
-    render();
+    openState = true;
+    if (typeof onOpen === 'function') onOpen();
+    if (enterBtn) enterBtn.focus({ preventScroll: true });
+    else {
+      const first = focusables(container)[0];
+      if (first) first.focus({ preventScroll: true });
+    }
   }
 
-  container.addEventListener('click', advance);
-  skip.addEventListener('click', (e) => { e.stopPropagation(); finish(); });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && container.classList.contains('show')) advance();
+  enterBtn.addEventListener('click', () => finish(true));
+  skipBtn.addEventListener('click', () => finish(true));
+  container.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') trapTab(e, container);
   });
 
-  open();
-  if (immediate) finish();
-  return { reopen: open };
+  container.inert = true;
+  if (immediate) finishInstant();
+  else open();
+
+  return {
+    reopen: open,
+    close: () => finish(true),
+    skip: () => finish(true),
+    isOpen: () => openState
+  };
 }

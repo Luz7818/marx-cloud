@@ -186,7 +186,8 @@ export function createCloud(o) {
     aColorFull[i * 3] = cFull.r; aColorFull[i * 3 + 1] = cFull.g; aColorFull[i * 3 + 2] = cFull.b;
 
     const hero = rng() < 0.02;
-    aSize[i] = hero ? 1.6 + Math.random() * 0.9 : 0.65 + Math.random() * 0.85;
+    // 尺寸改用无状态哈希:不消耗 rng 流,星↔句配对与云层布局不受影响
+    aSize[i] = hero ? 1.6 + hash01(i, 901) * 0.9 : 0.65 + hash01(i, 902) * 0.85;
     aFig[i] = o.figIndex[i];
     aGroup[i] = o.groupIdx[i];
     if (ep.length) {

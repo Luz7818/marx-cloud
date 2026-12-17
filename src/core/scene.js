@@ -17,8 +17,12 @@ const N = [0, 1, 2, 3].map(k => {
 export function createScene(canvas, cloud, backdrop, { planes }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setClearColor(new THREE.Color('#07080f'), 1);
-  // 减少动态偏好:不自动巡游、不做空闲摇摆;用户拖拽/飞抵等主动操作不受影响
-  const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 减少动态偏好:不自动巡游、不做空闲摇摆、flyTo 默认 0.15s;随媒体查询变化实时更新
+  const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedMotion = reduceMQ.matches;
+  const onReduceChange = (e) => { reducedMotion = !!e.matches; };
+  if (typeof reduceMQ.addEventListener === 'function') reduceMQ.addEventListener('change', onReduceChange);
+  else if (typeof reduceMQ.addListener === 'function') reduceMQ.addListener(onReduceChange);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
@@ -143,8 +147,10 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
 
   // ---- 键盘飞行:WASD 转向、QE 进退、P 暂停巡游(输入框内不劫持按键) ----
   const keys = new Set();
-  const isField = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+  const pauseFns = [];
+  const isField = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true);
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (isField(e.target)) return;
     const k = e.key.toLowerCase();
     state.shift = e.shiftKey;
@@ -155,6 +161,7 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
       e.preventDefault();
     } else if (k === 'p') {
       state.paused = !state.paused;
+      pauseFns.forEach(fn => fn(state.paused));
     }
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); state.shift = e.shiftKey; });
@@ -180,6 +187,20 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
   let prev = performance.now();
   let lastFrameAt = 0;
   let lastRafAt = 0;
+  // WebGL 上下文丢失/恢复:丢失时暂停 render,恢复后 resize 并通知
+  let contextLost = false;
+  const lostFns = [];
+  const restoredFns = [];
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    lostFns.forEach(fn => fn());
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    resize();
+    restoredFns.forEach(fn => fn());
+  });
 
   function frame(now, pumped = false) {
     lastFrameAt = now;
@@ -197,7 +218,7 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
     // 飞抵:平滑转到目标方位角(取与当前最近的等价角)
     if (state.fly) {
       state.fly.t += dt;
-      const u = Math.min(1, state.fly.t / state.fly.dur);
+      const u = state.fly.dur > 0 ? Math.min(1, state.fly.t / state.fly.dur) : 1;
       const e = easeInOutCubic(u);
       state.theta = state.fly.from + (state.fly.to - state.fly.from) * e;
       if (u >= 1) state.fly = null;
@@ -205,7 +226,7 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
 
     // 自动巡游:开场进入后武装;空闲 4 秒起,像位停留 DWELL 后用 TRAVEL 转到下一位
     const idle = now - state.lastInteract > 4000;
-    if (state.autoArmed && idle && !state.fly && !state.paused && !REDUCED_MOTION) {
+    if (state.autoArmed && idle && !state.fly && !state.paused && !reducedMotion) {
       state.autoT += dt * state.speed;
       if (!state.traveling && state.autoT > DWELL) {
         state.traveling = true;
@@ -230,7 +251,7 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
     }
 
     // 空闲后轻微摇摄,让肖像保持呼吸感(减少动态偏好下不动)
-    const swayAmp = lerp(state.swayAmp || 0, idle && !REDUCED_MOTION ? 1 : 0, Math.min(1, dt * 1.5));
+    const swayAmp = lerp(state.swayAmp || 0, idle && !reducedMotion ? 1 : 0, Math.min(1, dt * 1.5));
     state.swayAmp = swayAmp;
     const swayTheta = Math.sin(t * 0.14) * 0.10 * swayAmp;
     const swayPhi = Math.sin(t * 0.1 + 1.3) * 0.05 * swayAmp;
@@ -263,7 +284,7 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
     cloud.uniforms.uTime.value = t;
     if (backdrop.material.uniforms) backdrop.material.uniforms.uTime.value = t;
 
-    renderer.render(scene, camera);
+    if (!contextLost) renderer.render(scene, camera);
     inputSinceFrame = false;
     tickFns.forEach(fn => fn(dt, t, now));
     // 泵动帧不再注册 rAF:节流环境里否则每次泵动都会多留一个待触发回调,恢复时成倍渲染
@@ -288,20 +309,11 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
   // ---- 拾取:CPU 复算着色器位置 → 屏幕空间最近邻,任何姿态(成形/散开/徽章)都可用 ----
   const fract = (v) => v - Math.floor(v);
   let groupCache = null;   // 四团星位缓存(与相机无关,只算一次)
-  function pickStar(clientX, clientY, maxPx = 18, step = 1) {
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return -1;
-    const px = clientX - rect.left, py = clientY - rect.top;
-    const P = camera.projectionMatrix.elements, V = camera.matrixWorldInverse.elements;
-    const u = cloud.uniforms;
-    const w0 = u.uW0.value, w1 = u.uW1.value, w2 = u.uW2.value, w3 = u.uW3.value;
-    const sp0 = u.uSpread.value, uv = u.uView.value;
-    const emScale = u.uEmScale.value, haloR = u.uHaloR.value;
-    const p0 = cloud.positions, p1 = cloud.planePositions[1], p2 = cloud.planePositions[2], p3 = cloud.planePositions[3];
-    const cp = cloud.cloudPos, sd = cloud.seeds, gp = cloud.groupIdx, eb = cloud.emblem;
-    const n = cloud.count;
 
-    // 与着色器 groupPos 同公式:本组落在镰刀锤子上,其余组退为外晕球壳
+  // 与着色器 groupPos 同公式:本组落在镰刀锤子上,其余组退为外晕球壳
+  function buildGroupCache(emScale, haloR) {
+    const n = cloud.count;
+    const sd = cloud.seeds, gp = cloud.groupIdx, eb = cloud.emblem;
     const groupPos = (k, seed, g, i, out) => {
       const mine = Math.abs(g - k) < 0.5 ? 1 : 0;
       const ca = Math.cos(k * 1.5707963), sa = Math.sin(k * 1.5707963);
@@ -316,43 +328,83 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
       out[1] = hy + (my - hy) * mine;
       out[2] = hz + (mz - hz) * mine;
     };
-    const g0 = [0, 0, 0], g1 = [0, 0, 0], g2 = [0, 0, 0], g3 = [0, 0, 0];
-    if (uv > 0.001 && !groupCache) {
-      groupCache = [0, 1, 2, 3].map(() => new Float32Array(n * 3));
-      const tmp = [0, 0, 0];
-      for (let i = 0; i < n; i++) {
-        const seed = sd[i], g = gp[i];
-        for (let k = 0; k < 4; k++) {
-          groupPos(k, seed, g, i, tmp);
-          const a = groupCache[k], j = i * 3;
-          a[j] = tmp[0]; a[j + 1] = tmp[1]; a[j + 2] = tmp[2];
-        }
+    groupCache = [0, 1, 2, 3].map(() => new Float32Array(n * 3));
+    const tmp = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const seed = sd[i], g = gp[i];
+      for (let k = 0; k < 4; k++) {
+        groupPos(k, seed, g, i, tmp);
+        const a = groupCache[k], j = i * 3;
+        a[j] = tmp[0]; a[j + 1] = tmp[1]; a[j + 2] = tmp[2];
       }
     }
-    const gc = groupCache;
+  }
 
+  // 单次拾取/投影的环境快照(uniform 与几何数据在同步调用期间不变)
+  function pickEnv() {
+    const u = cloud.uniforms;
+    const uv = u.uView.value;
+    if (uv > 0.001 && !groupCache) buildGroupCache(u.uEmScale.value, u.uHaloR.value);
+    return {
+      uv,
+      w0: u.uW0.value, w1: u.uW1.value, w2: u.uW2.value, w3: u.uW3.value,
+      sp0: u.uSpread.value,
+      p0: cloud.positions, p1: cloud.planePositions[1], p2: cloud.planePositions[2], p3: cloud.planePositions[3],
+      cp: cloud.cloudPos, sd: cloud.seeds, gc: groupCache
+    };
+  }
+
+  // 单粒子世界坐标混合:公式、常数与运算顺序与原拾取循环逐字一致,供 pickStar 与 projectStar 共用
+  function worldOf(i, env, out) {
+    const k = i * 3;
+    const seed = env.sd[i];
+    const uv = env.uv;
+    const cp = env.cp;
+    const p0 = env.p0, p1 = env.p1, p2 = env.p2, p3 = env.p3;
+    const w0 = env.w0, w1 = env.w1, w2 = env.w2, w3 = env.w3;
+    let x = cp[k], y = cp[k + 1], z = cp[k + 2];
+    let g0x = 0, g0y = 0, g0z = 0;
+    let g1x = 0, g1y = 0, g1z = 0;
+    let g2x = 0, g2y = 0, g2z = 0;
+    let g3x = 0, g3y = 0, g3z = 0;
+    if (uv > 0.001) {
+      const c0 = env.gc[0], c1 = env.gc[1], c2 = env.gc[2], c3 = env.gc[3];
+      g0x = c0[k]; g0y = c0[k + 1]; g0z = c0[k + 2];
+      g1x = c1[k]; g1y = c1[k + 1]; g1z = c1[k + 2];
+      g2x = c2[k]; g2y = c2[k + 1]; g2z = c2[k + 2];
+      g3x = c3[k]; g3y = c3[k + 1]; g3z = c3[k + 2];
+    }
+    const m0x = p0[k] + (g0x - p0[k]) * uv, m0y = p0[k + 1] + (g0y - p0[k + 1]) * uv, m0z = p0[k + 2] + (g0z - p0[k + 2]) * uv;
+    const m1x = p1[k] + (g1x - p1[k]) * uv, m1y = p1[k + 1] + (g1y - p1[k + 1]) * uv, m1z = p1[k + 2] + (g1z - p1[k + 2]) * uv;
+    const m2x = p2[k] + (g2x - p2[k]) * uv, m2y = p2[k + 1] + (g2y - p2[k + 1]) * uv, m2z = p2[k + 2] + (g2z - p2[k + 2]) * uv;
+    const m3x = p3[k] + (g3x - p3[k]) * uv, m3y = p3[k + 1] + (g3y - p3[k + 1]) * uv, m3z = p3[k + 2] + (g3z - p3[k + 2]) * uv;
+    x += (m0x - x) * w0; y += (m0y - y) * w0; z += (m0z - z) * w0;
+    x += (m1x - x) * w1; y += (m1y - y) * w1; z += (m1z - z) * w1;
+    x += (m2x - x) * w2; y += (m2y - y) * w2; z += (m2z - z) * w2;
+    x += (m3x - x) * w3; y += (m3y - y) * w3; z += (m3z - z) * w3;
+    const sp = env.sp0 * (0.35 + 0.65 * fract(seed * 7.31));
+    x += (cp[k] - x) * sp; y += (cp[k + 1] - y) * sp; z += (cp[k + 2] - z) * sp;
+    out[0] = x; out[1] = y; out[2] = z;
+  }
+
+  // 可视粒子上限:与画质状态机写入的 drawRange.count 同源(隐藏粒子不参与拾取)
+  function visibleLimit() {
+    return Math.min(cloud.count, Math.max(0, cloud.points.geometry.drawRange?.count ?? cloud.count));
+  }
+
+  function pickStar(clientX, clientY, maxPx = 18, step = 2) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return -1;
+    const lim = visibleLimit();
+    if (lim <= 0) return -1;
+    const px = clientX - rect.left, py = clientY - rect.top;
+    const P = camera.projectionMatrix.elements, V = camera.matrixWorldInverse.elements;
+    const env = pickEnv();
+    const out = [0, 0, 0];
     let best = -1, bestD = maxPx * maxPx;
-    for (let i = 0; i < n; i += step) {
-      const k = i * 3;
-      const seed = sd[i];
-      let x = cp[k], y = cp[k + 1], z = cp[k + 2];
-      if (uv > 0.001) {
-        const c0 = gc[0], c1 = gc[1], c2 = gc[2], c3 = gc[3];
-        g0[0] = c0[k]; g0[1] = c0[k + 1]; g0[2] = c0[k + 2];
-        g1[0] = c1[k]; g1[1] = c1[k + 1]; g1[2] = c1[k + 2];
-        g2[0] = c2[k]; g2[1] = c2[k + 1]; g2[2] = c2[k + 2];
-        g3[0] = c3[k]; g3[1] = c3[k + 1]; g3[2] = c3[k + 2];
-      }
-      const m0x = p0[k] + (g0[0] - p0[k]) * uv, m0y = p0[k + 1] + (g0[1] - p0[k + 1]) * uv, m0z = p0[k + 2] + (g0[2] - p0[k + 2]) * uv;
-      const m1x = p1[k] + (g1[0] - p1[k]) * uv, m1y = p1[k + 1] + (g1[1] - p1[k + 1]) * uv, m1z = p1[k + 2] + (g1[2] - p1[k + 2]) * uv;
-      const m2x = p2[k] + (g2[0] - p2[k]) * uv, m2y = p2[k + 1] + (g2[1] - p2[k + 1]) * uv, m2z = p2[k + 2] + (g2[2] - p2[k + 2]) * uv;
-      const m3x = p3[k] + (g3[0] - p3[k]) * uv, m3y = p3[k + 1] + (g3[1] - p3[k + 1]) * uv, m3z = p3[k + 2] + (g3[2] - p3[k + 2]) * uv;
-      x += (m0x - x) * w0; y += (m0y - y) * w0; z += (m0z - z) * w0;
-      x += (m1x - x) * w1; y += (m1y - y) * w1; z += (m1z - z) * w1;
-      x += (m2x - x) * w2; y += (m2y - y) * w2; z += (m2z - z) * w2;
-      x += (m3x - x) * w3; y += (m3y - y) * w3; z += (m3z - z) * w3;
-      const sp = sp0 * (0.35 + 0.65 * fract(seed * 7.31));
-      x += (cp[k] - x) * sp; y += (cp[k + 1] - y) * sp; z += (cp[k + 2] - z) * sp;
+    for (let i = 0; i < lim; i += step) {
+      worldOf(i, env, out);
+      const x = out[0], y = out[1], z = out[2];
       const vz = V[2] * x + V[6] * y + V[10] * z + V[14];
       if (vz >= -0.5) continue;
       const vx = V[0] * x + V[4] * y + V[8] * z + V[12];
@@ -367,16 +419,51 @@ export function createScene(canvas, cloud, backdrop, { planes }) {
     return best;
   }
 
+  // 调试/冒烟用:返回单粒子当前屏幕坐标(视口坐标)与可见性,不参与拾取逻辑
+  function projectStar(i) {
+    if (!Number.isInteger(i) || i < 0 || i >= cloud.count) return { x: 0, y: 0, visible: false };
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0, visible: false };
+    const env = pickEnv();
+    const out = [0, 0, 0];
+    worldOf(i, env, out);
+    const x = out[0], y = out[1], z = out[2];
+    const P = camera.projectionMatrix.elements, V = camera.matrixWorldInverse.elements;
+    const vz = V[2] * x + V[6] * y + V[10] * z + V[14];
+    if (vz >= -0.5) return { x: 0, y: 0, visible: false };
+    const vx = V[0] * x + V[4] * y + V[8] * z + V[12];
+    const vy = V[1] * x + V[5] * y + V[9] * z + V[13];
+    const cw = P[3] * vx + P[7] * vy + P[11] * vz + P[15];
+    if (!cw) return { x: 0, y: 0, visible: false };
+    const sx = ((P[0] * vx + P[4] * vy + P[8] * vz + P[12]) / cw * 0.5 + 0.5) * rect.width;
+    const sy = (-((P[1] * vx + P[5] * vy + P[9] * vz + P[13]) / cw) * 0.5 + 0.5) * rect.height;
+    const cx = rect.left + sx, cy = rect.top + sy;
+    const inRange = i < visibleLimit();
+    const visible = inRange && Number.isFinite(cx) && Number.isFinite(cy)
+      && cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom;
+    return { x: cx, y: cy, visible };
+  }
+
   return {
     camera, renderer,
     onClick(fn) { clickHandlers.push(fn); },
     onTick(fn) { tickFns.push(fn); },
     pickStar,
+    projectStar,
+    onContextLost(fn) { lostFns.push(fn); },
+    onContextRestored(fn) { restoredFns.push(fn); },
+    isContextLost() { return contextLost; },
+    onPauseChange(fn) { pauseFns.push(fn); },
+    isPaused() { return state.paused; },
+    prefersReducedMotion() { return reducedMotion; },
+    getAutoState() {
+      return { armed: state.autoArmed, autoT: state.autoT, traveling: state.traveling, paused: state.paused };
+    },
     armAuto() { state.autoArmed = true; },
     disarmAuto() { state.autoArmed = false; state.autoT = 0; state.traveling = false; },
     setSpeed(v) { state.speed = v; },
     renderNow() { frame(performance.now(), true); },
-    flyTo(theta, dur = 1.6) {
+    flyTo(theta, dur = reducedMotion ? 0.15 : 1.6) {
       const TWO = Math.PI * 2;
       const to = theta + Math.round((state.theta - theta) / TWO) * TWO;
       state.fly = { from: state.theta, to, t: 0, dur };

@@ -4,14 +4,17 @@
  *   [1] quotes[].f 必须是 figures[].id,且每位人物至少 1 条语录;
  *   [2] figures[].group 必须落在 groups 的 4 个 key 内,id 不重复;
  *   [3] index.html 中 getElementById 依赖的 id 必须存在;
- *   [4] PORTRAIT_PLANES 引用的人物必须存在;
- *   [5] quotes.t 无全角逗号 U+FF0C、无批内重复(f+t);
- *   [6] src/data/portraits.js 清单中的文件必须真实存在于 public/。
+ *   [4] PORTRAIT_PLANES 恰好 4 项、v 为整数且引用的人物存在;
+ *   [5] quotes 文本无全角逗号 U+FF0C、无 < > 与控制字符、无批内重复(f+t);
+ *   [6] src/data/portraits.js 严格 91 项(顺序同 figures.js): ava/mask 文件存在非空,
+ *       credit 非空, v 为整数, 头像文件名内容哈希与文件一致; 缺项直接报 error。
  * 运行:npm run verify(即 node tools/verify-data.mjs)
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { quoteKey, validateLibraryQuote, figureIssues, groupIssues } from './lib/data-quality.mjs';
+import { validatePortraitContract, createNodeIO, FLAGSHIP_IDS } from './lib/portrait-contract.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
@@ -19,26 +22,40 @@ const warn = [];
 
 const { quotes } = await import('file://' + join(root, 'src/data/quotes.js').replace(/\\/g, '/'));
 const { figures, figureMap, groups } = await import('file://' + join(root, 'src/data/figures.js').replace(/\\/g, '/'));
+const ids = new Set(figures.map(f => f.id));
 
-// [1] 语录 → 人物
+// [2] 人物与分组深层契约
+for (const e of groupIssues(groups, figures)) errors.push(e);
+for (const e of figureIssues(figures, groups)) errors.push(e);
+
+// [1] 语录 → 人物与语录字段契约
 const counts = {};
+const groupQuoteCounts = {};
+const seen = new Set();
+let dup = 0;
 for (let i = 0; i < quotes.length; i++) {
   const q = quotes[i];
-  if (!figureMap[q.f]) errors.push(`quotes[${i}].f "${q.f}" 不在 figures 中`);
-  counts[q.f] = (counts[q.f] || 0) + 1;
+  for (const m of validateLibraryQuote(q, ids)) errors.push(`quotes[${i}] ${m}`);
+  if (q && typeof q.f === 'string') {
+    const f = figureMap[q.f];
+    if (f) {
+      counts[q.f] = (counts[q.f] || 0) + 1;
+      groupQuoteCounts[f.group] = (groupQuoteCounts[f.group] || 0) + 1;
+    }
+  }
+  const key = quoteKey(q);
+  if (seen.has(key)) dup++;
+  seen.add(key);
 }
 for (const f of figures) {
   if (!counts[f.id]) errors.push(`人物 "${f.id}" 没有任何语录(会按权重 1 分到星点并兜底第 1 句)`);
 }
-
-// [2] 人物分组与 id
-const gkeys = new Set(groups.map(g => g.key));
-const ids = new Set();
-for (const f of figures) {
-  if (ids.has(f.id)) errors.push(`figures 中 id 重复: "${f.id}"`);
-  ids.add(f.id);
-  if (!gkeys.has(f.group)) errors.push(`figures[${f.id}].group "${f.group}" 不在 4 个 key 内(会让 boot() 抛 TypeError)`);
+for (const g of groups) {
+  if (g && typeof g.key === 'string' && !groupQuoteCounts[g.key]) {
+    errors.push(`分组 "${g.key}" 至少需要 1 条语录`);
+  }
 }
+if (dup) errors.push(`发现 ${dup} 条重复语录(同人物同文本)`);
 
 // [3] index.html 的 DOM id(main.js getElementById 依赖)
 const html = readFileSync(join(root, 'index.html'), 'utf8');
@@ -49,43 +66,33 @@ for (const id of needed) {
   if (!htmlIds.has(id)) errors.push(`index.html 缺少 main.js 依赖的 id "${id}"`);
 }
 
-// [4] 肖像平面人物存在
-const planeIds = [...mainSrc.matchAll(/\{ id: '([a-z0-9-]+)', v: \d+ \}/g)].map(m => m[1]);
-for (const id of planeIds) {
-  if (!ids.has(id)) errors.push(`PORTRAIT_PLANES 引用了不存在的人物 "${id}"`);
+// [4] 肖像平面:恰好 4 项,v 为整数,人物存在
+const planes = [];
+const planeBlock = mainSrc.match(/const\s+PORTRAIT_PLANES\s*=\s*\[([\s\S]*?)\];/);
+if (!planeBlock) {
+  errors.push('src/main.js 未找到 PORTRAIT_PLANES 定义');
+} else {
+  for (const m of planeBlock[1].matchAll(/\{([\s\S]*?)\}/g)) {
+    const body = m[1];
+    const idM = body.match(/id:\s*'([a-z0-9-]+)'/);
+    const vM = body.match(/v:\s*([^,}\s]+)/);
+    planes.push({ id: idM ? idM[1] : null, vRaw: vM ? vM[1] : null });
+  }
 }
-
-// [5] 文本约定
-let dup = 0;
-const seen = new Set();
-for (let i = 0; i < quotes.length; i++) {
-  const t = quotes[i].t;
-  if (typeof t !== 'string' || !t.trim()) errors.push(`quotes[${i}].t 为空`);
-  if (t && t.includes('\uFF0C')) { errors.push(`quotes[${i}].t 含全角逗号 U+FF0C`); }
-  const key = quotes[i].f + '|' + t.replace(/\s+/g, '');
-  if (seen.has(key)) dup++;
-  seen.add(key);
+if (planes.length !== 4) errors.push(`PORTRAIT_PLANES 应恰好 4 项,实际 ${planes.length} 项`);
+for (const p of planes) {
+  if (!p.id || !ids.has(p.id)) errors.push(`PORTRAIT_PLANES 引用了不存在的人物 "${p.id}"`);
+  if (!p.vRaw || !/^-?\d+$/.test(p.vRaw)) errors.push(`PORTRAIT_PLANES("${p.id}").v 应为整数,得到 ${p.vRaw}`);
 }
-if (dup) errors.push(`发现 ${dup} 条重复语录(同人物同文本)`);
+const planeIds = planes.map(p => p.id).filter(Boolean);
 
-// [6] portraits 清单与文件一致性
+// [6] portraits 清单与文件一致性(严格 91/91 契约; 共享纯函数见 lib/portrait-contract.mjs)
 const pFile = join(root, 'src/data/portraits.js');
 if (existsSync(pFile)) {
   const { portraits } = await import('file://' + pFile.replace(/\\/g, '/'));
-  for (const [id, p] of Object.entries(portraits)) {
-    if (!ids.has(id)) errors.push(`portraits 清单引用了不存在的人物 "${id}"`);
-    for (const key of ['ava', 'mask']) {
-      const rel = p[key];
-      if (rel && !existsSync(join(root, 'public', rel))) errors.push(`portraits["${id}"].${key} 指向的 public/${rel} 不存在`);
-    }
-  }
-  for (const f of figures) {
-    if ((f.wiki || f.id === 'marx' || f.id === 'engels' || f.id === 'lenin' || f.id === 'luxemburg') && !portraits[f.id]) {
-      warn.push(`人物 "${f.id}" 无 portraits 清单项(侧栏将显示徽记而非头像)`);
-    }
-  }
+  for (const e of validatePortraitContract({ figures, portraits, root, io: createNodeIO(), flagshipIds: new Set(FLAGSHIP_IDS) })) errors.push(e);
 } else {
-  warn.push('src/data/portraits.js 不存在(尚未生成头像清单)');
+  errors.push('src/data/portraits.js 不存在(肖像清单缺失)');
 }
 
 if (warn.length) console.log('提醒:');
